@@ -46,10 +46,14 @@ test("the mapping contains no stale ingredient names", () => {
 
 /* ---------- Totals ---------- */
 const R = N.needsFor(RECIPES);
-test("chicken across the four dinners matches the agreed 3,300 g split", () => {
-  assert.deepEqual(R.items.chicken.total, { min: 3300, max: 3300, unit: "g" });
+// The owner's agreed chicken split, read from the Cook day card so the test follows deliberate plan changes.
+const APP = fs.readFileSync(path.join(__dirname, "..", "js", "app.js"), "utf8");
+const SPLIT = APP.match(/Chicken split \(([\d,]+) g\)<\/h3><p>Cajun (\d+) g/);
+const SPLIT_TOTAL = Number(SPLIT[1].replace(/,/g, "")), CAJUN = Number(SPLIT[2]);
+test("chicken across the four dinners matches the Cook day chicken split card", () => {
+  assert.deepEqual(R.items.chicken.total, { min: SPLIT_TOTAL, max: SPLIT_TOTAL, unit: "g" });
   assert.equal(R.items.chicken.parts.length, 4);
-  assert.equal(N.fmtNeed(R.items.chicken.total), "3.3 kg");
+  assert.equal(N.fmtNeed(R.items.chicken.total), Math.round(SPLIT_TOTAL / 10) / 100 + " kg");
 });
 test("potatoes are counted once (Cajun uses the Burritos batch)", () => {
   assert.deepEqual(R.items.potato.total, { min: 3000, max: 3000, unit: "g" });
@@ -90,17 +94,17 @@ test("approximate inputs mark the total as approximate", () => {
 /* ---------- Scaling and edits ---------- */
 test("scaling a recipe scales only its own lines", () => {
   const r = N.needsFor(RECIPES, { Cajun: 2 });
-  assert.equal(r.items.chicken.total.min, 3300 + 817);
+  assert.equal(r.items.chicken.total.min, SPLIT_TOTAL + CAJUN);
   assert.equal(r.items.herbcc.total.min, 240);
   assert.equal(r.items.eggs.total.min, 16);
-  assert.equal(N.needsFor(RECIPES, { Cajun: 0 }).items.chicken.total.min, 3300, "a non-positive scale falls back to 1");
+  assert.equal(N.needsFor(RECIPES, { Cajun: 0 }).items.chicken.total.min, SPLIT_TOTAL, "a non-positive scale falls back to 1");
 });
 test("an edited ingredient line is reported as unmapped, not guessed", () => {
   const edited = JSON.parse(JSON.stringify(RECIPES));
   edited.Cajun.ingredients[0] = ["900 g", "Chicken thigh"];
   const r = N.needsFor(edited);
   assert.deepEqual(r.unmapped, [{ recipe: "Cajun", name: "Chicken thigh", amount: "900 g" }]);
-  assert.equal(r.items.chicken.total.min, 3300 - 817);
+  assert.equal(r.items.chicken.total.min, SPLIT_TOTAL - CAJUN);
 });
 test("a user's own recipe (no mapping) is fully reported as unmapped", () => {
   const r = N.needsFor({ "r-abc": { ingredients: [["200 g", "Tofu"], ["1", "Lime"]] } });

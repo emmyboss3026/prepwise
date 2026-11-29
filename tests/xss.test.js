@@ -32,7 +32,7 @@ function boot(storedJson) {
   };
   ctx.window = ctx; ctx.self = ctx;
   vm.createContext(ctx);
-  for (const f of ["recipes.js", "js/core.js", "js/prices.js", "js/recs.js", "js/app.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  for (const f of ["recipes.js", "js/core.js", "js/prices.js", "js/recs.js", "js/photos.js", "js/recipe-studio.js", "js/recipe-studio-ui.js", "js/app.js"]) vm.runInContext(read(f), ctx, { filename: f });
   return ctx;
 }
 
@@ -122,9 +122,9 @@ test("toasts and status text use textContent, not innerHTML", () => {
   assert.match(app, /\$\("#si-msg"\)\.textContent=/);
 });
 test("every innerHTML assignment in app.js is accounted for", () => {
-  // Reviewed sinks: render() main, timers box, chart svg (2), theme icon, photo preview box. Adding a new one must be a conscious decision.
+  // Reviewed sinks: render() main, timers box, chart svg (2), theme icon, price-photo preview box, Commons photo chooser (2). Adding a new one must be a conscious decision.
   const count = (read("js/app.js").match(/\.innerHTML\s*=/g) || []).length;
-  assert.equal(count, 6);
+  assert.equal(count, 8);
 });
 
 /* ---------- Prototype-key and numeric hardening in core.js ---------- */
@@ -182,7 +182,7 @@ test("recommendations card is honest: past prices, dates, no live-price claims, 
   const noHist = String(ctx.viewShop());
   assert.match(noHist, /No price history yet/);
   S.settings.priceLog = [
-    { id: "a", item: "chicken", name: "Chicken", store: "SPAR / INTERSPAR", total: 10, amount: "1 kg", base: 1, unit: "kg", price: 10, date: td, cur: "EUR", promo: 0 },
+    { id: "a", item: "chicken", name: "Chicken", store: "PENNY", total: 10, amount: "1 kg", base: 1, unit: "kg", price: 10, date: td, cur: "EUR", promo: 0 },
     { id: "b", item: "chicken", name: "Chicken", store: "HOFER", total: 5, amount: "1 kg", base: 1, unit: "kg", price: 5, date: td, cur: "EUR", promo: 0 }
   ];
   const html = String(ctx.viewShop());
@@ -233,14 +233,16 @@ test("custom image URLs: only clean https URLs are ever rendered", () => {
   for (const bad of ["javascript:alert(1)", "http://example.com/a.png", "data:image/png;base64,AAAA", "https://user:pw@example.com/x.png", "ftp://x/y", "//example.com/a.png", "not a url", "", null, 5, "https://" + "a".repeat(600) + ".com/x.png"])
     assert.equal(f(bad), "", String(bad));
 });
-test("thumbnail markup: hostile image URLs fall back to the illustration, valid ones are escaped", () => {
+test("thumbnail markup: malicious custom URLs never become active HTML; photo choice is explicit", () => {
   const td = today(), ctx = boot("{}"), S = vm.runInContext("S", ctx);
   S.trip = td; S.editList = false; S.shopFilter = "all";
   S.settings.customItems = hostileState(td).settings.customItems;
   const html = String(ctx.viewShop());
-  const srcs = [...html.matchAll(/<img src="([^"]*)"/g)].map(m => m[1]);
-  assert.ok(srcs.length >= 1, "at least one custom image rendered");
-  srcs.forEach(s => assert.match(s, /^https:\/\//, s));
-  assert.ok(!html.includes("javascript:"), "javascript: URL must not reach the page");
-  assert.ok(html.includes("grocery-thumb-fallback"), "built-in items get an illustration");
+  assert.ok(html.includes('data-act="choosephoto"'), "every item has a real-photo picker");
+  assert.ok(html.includes('data-photo-query='), "photos are resolved lazily, not injected into HTML");
+  assert.ok(!html.includes("javascript:"), "javascript: URL must not appear in HTML");
+  assert.ok(!html.includes("<b id=PWNA>"), "item names and search strings are escaped");
+  assert.ok(!html.includes("grocery-thumb-fallback"), "ugly emoji illustrations are removed");
+  const malicious = ctx.items().find(i => i[0] === "u3");
+  assert.equal(ctx.photoRecord(malicious), null, "credential-bearing custom URL is rejected");
 });

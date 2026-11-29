@@ -6,8 +6,9 @@ const {ANCHOR,LKEY,esc,num,r1,eur,iso,parse,addDays,diffDays,scaleAmt,stepParts}
 
 /* ---------- Plan data ---------- */
 const STORES={
-  SPAR:{name:"Stop 1 · SPAR / INTERSPAR",note:"Chicken: AIA Hendl-Filet 550 g, €4.49 until 18 Nov."},
-  HOFER:{name:"Stop 2 · HOFER",note:"Beef, dairy, eggs, potatoes and the basics."},
+  PENNY:{name:"Stop 1 · PENNY",note:"Offers 18–25 Nov: chicken inner fillet (Federike) €6.99/kg and beef mince €8.99/kg, both sold by weight."},
+  SPAR:{name:"SPAR / INTERSPAR",note:"Items you added."},
+  HOFER:{name:"Stop 2 · HOFER",note:"Dairy, eggs, potatoes and the basics."},
   BILLA:{name:"Stop 3 · BILLA",note:"Liquid egg whites, pasta and basmati."},
   LIDL:{name:"Lidl",note:"Items you added."},
   OTHER:{name:"Other stores",note:"Items you added."},
@@ -16,9 +17,8 @@ const STORES={
 const DISH=["Pancakes","Burritos","Cajun","Alfredo","Middle Eastern","Mexican"];
 // id, store, name, buy, price, source, uses
 const ITEMS=[
- ["chicken","SPAR","Chicken breast fillet (AIA, 550 g)","6 packs",26.94,"offer",{"Cajun":"817 g","Alfredo":"817 g","Middle Eastern":"817 g","Mexican":"849 g"}],
- ["beef","HOFER","Beef mince, 100% beef (Sonnhof, 800 g)","2 packs",18.98,"store",{"Burritos":"1,600 g of 1,800 g"}],
- ["beef2","HOFER","Beef mince, small pack","~250 g",3.50,"est",{"Burritos":"top up to 1,800 g"}],
+ ["chicken","PENNY","Chicken inner fillet (Federike, sold per kg)","3.34 kg",23.35,"offer",{"Cajun":"827 g","Alfredo":"827 g","Middle Eastern":"827 g","Mexican":"859 g"}],
+ ["beef","PENNY","Beef mince, 100% beef (Rinder Faschiertes, per kg)","1.8 kg",16.18,"offer",{"Burritos":"1,800 g"}],
  ["eggs","HOFER","Eggs","18 (3 × 6)",8.37,"store",{"Burritos":"16"}],
  ["topfen","HOFER","Magertopfen or Skyr, 250 g","6 tubs",5.94,"est",{"Pancakes":"1,440 g"}],
  ["potato","HOFER","Potatoes","3 kg",3.75,"est",{"Burritos":"~1,670 g raw","Cajun":"~1,330 g raw"}],
@@ -88,12 +88,12 @@ function R(){
 }
 function bySlot(sl){return Object.values(R()).filter(r=>r.slot===sl)}
 const DINNERS=["Cajun","Cajun","Alfredo","Alfredo","Middle Eastern","Middle Eastern","Mexican","Mexican"];
-const STORE_OPTS=[["SPAR","SPAR / INTERSPAR"],["HOFER","HOFER"],["BILLA","BILLA"],["LIDL","Lidl"],["OTHER","Other store"],["PANTRY","Pantry"]];
+const STORE_OPTS=[["PENNY","PENNY"],["SPAR","SPAR / INTERSPAR"],["HOFER","HOFER"],["BILLA","BILLA"],["LIDL","Lidl"],["OTHER","Other store"],["PANTRY","Pantry"]];
 const ACTIVITY=[["1.2","Mostly sitting"],["1.375","Light (1–3 workouts/week)"],["1.55","Moderate (3–5/week)"],["1.725","Hard (6–7/week)"],["1.9","Very hard or physical job"]];
 
-function items(){
+function items(trip=S.trip){
   const st=S.settings||{};const hid=st.hiddenItems||[];
-  const own=(st.customItems||[]).map(c=>[c.id,c.store||"OTHER",c.name,c.buy||"",num(c.price)||0,"mine",{}]);
+  const own=(st.customItems||[]).filter(c=>!c.trip||c.trip===trip).map(c=>[c.id,c.store||"OTHER",c.name,c.buy||"",num(c.price)||0,"mine",{}]);
   return ITEMS.filter(i=>!hid.includes(i[0])).concat(own);
 }
 /* ---------- Helpers ---------- */
@@ -116,6 +116,9 @@ syncTheme();
 
 /* ---------- State & storage ---------- */
 const S={tab:"home",group:"store",shopFilter:"remaining",pinned:{},trip:tripOf(today()),logTrip:tripOf(today()),items:{},settings:{},log:{},weights:{},user:null,cloud:false,loading:false};
+S.recipeStudio=false;S.recipeStudioDraft=null;S.shoppingRecipe=null;
+let studioVideoUrl="",studioVideoName="";
+function clearStudioVideo(){if(studioVideoUrl)URL.revokeObjectURL(studioVideoUrl);studioVideoUrl="";studioVideoName=""}
 let sb=null;
 try{if(window.supabase)sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){sb=null}
 
@@ -160,7 +163,7 @@ async function clearTrip(trip){
 }
 
 /* ---------- Calculations ---------- */
-function tripTotals(trip){return PW.tripTotals(items(),S.items[trip])}
+function tripTotals(trip){return PW.tripTotals(items(trip),S.items[trip])}
 function dinnerFor(day){const n=((diffDays(ANCHOR,day)%14)+14)%14;const r=R();const d=DINNERS[n%8];if(r[d]&&r[d].slot==="dinner")return d;const ds=bySlot("dinner");return ds.length?ds[n%ds.length].id:null}
 function defSlot(sl){const p=(S.settings.plan||{})[sl];const r=R();if(p&&r[p])return p;const def=sl==="breakfast"?"Burritos":"Pancakes";if(r[def]&&r[def].slot===sl)return def;const l=bySlot(sl);return l.length?l[0].id:null}
 function plannedDay(){
@@ -194,9 +197,10 @@ function render(opt){
   m.classList.remove("enter");
   if(opt&&opt.enter&&!reduceMotion()){[...m.children].forEach((c,i)=>c.style.setProperty("--i",i));void m.offsetWidth;m.classList.add("enter")}
   if(S.tab==="progress")drawChart();
+  if(S.tab==="shop")mountGroceryPhotos();
 }
 /* Switch section: render with a staggered entrance, reset scroll, move focus to the content for screen readers. */
-function go(tab,pre){if(tab!==S.tab){S.pinned={};clearPricePhoto()}S.tab=tab;if(pre)pre();render({enter:true});window.scrollTo(0,0);main.focus({preventScroll:true})}
+function go(tab,pre){if(tab!==S.tab){S.pinned={};clearPricePhoto();if(tab!=="cooking"){clearStudioVideo();S.recipeStudio=false;S.shoppingRecipe=null}}S.tab=tab;if(pre)pre();render({enter:true});window.scrollTo(0,0);main.focus({preventScroll:true})}
 
 /* ---------- Home dashboard ---------- */
 const SLOT_RANK={breakfast:0,lunch:1,dinner:2,snack:3};
@@ -219,7 +223,7 @@ function viewHome(){
   if(S.loading)return skeletonHome();
   const td=today(),cur=tripOf(td),next=PW.nextCookDay(td),left=diffDays(td,next),rs=R();
   const nm=S.settings.displayName||(S.user&&S.user.email?S.user.email.split("@")[0]:"");
-  const t=tripTotals(cur),all=items(),eaten=dayEaten(td),pd=plannedDay();
+  const t=tripTotals(cur),all=items(cur),eaten=dayEaten(td),pd=plannedDay();
   const nextTxt=left===0?"Today":left===1?"Tomorrow":"In "+left+" days";
   const toBuy=all.filter(i=>i[1]!=="PANTRY"&&!((S.items[cur]||{})[i[0]]||{}).status).length;
 
@@ -285,36 +289,132 @@ function tripOptions(sel){
   list.sort().reverse();
   return list.map(t=>`<option value="${esc(t)}" ${t===sel?"selected":""}>${fmtDate(t,{day:"numeric",month:"short",year:"numeric"})}${t===cur?" (current)":""}</option>`).join("");
 }
-/* Visual grocery thumbnails: local illustrated fallbacks, optional user-supplied HTTPS photos. */
-const GROCERY_ART=[
-  [/chicken|beef|meat|fish|salmon|turkey|tuna/i,"🍗"],
-  [/egg/i,"🥚"],[/milk|yogurt|skyr|topfen|cream|cheese|butter|parmesan/i,"🥛"],
-  [/potato/i,"🥔"],[/tomato|passata|paste/i,"🍅"],[/corn/i,"🌽"],
-  [/tortilla|bread|wrap/i,"🫓"],[/oat|flour|rice|pasta|spaghetti/i,"🌾"],
-  [/vegetable|veg|broccoli|pepper|onion|carrot/i,"🥦"],
-  [/apple|banana|orange|fruit|pineapple/i,"🍎"],
-  [/oil|mayo|sauce|sriracha|worc|chilli|spice|salt/i,"🫙"],
-  [/chocolate|cocoa/i,"🍫"],[/nut|cashew|almond/i,"🥜"]
-];
+
+/* Real product photography, loaded lazily from Wikimedia Commons.
+   Generic pictures are only examples; they never claim to show the exact brand/package. */
 function safeGroceryImageUrl(raw){
-  if(typeof raw!=="string"||raw.length>500)return "";
-  try{const u=new URL(raw);return u.protocol==="https:"&&!!u.hostname&&!u.username&&!u.password?u.href:""}catch(e){return ""}
+  if(typeof raw!=="string"||raw.length>1500)return "";
+  try{const u=new URL(raw);if(u.protocol!=="https:"||!u.hostname||u.username||u.password)return "";if(u.href.length>500&&!["upload.wikimedia.org","commons.wikimedia.org"].includes(u.hostname))return "";return u.href}catch(e){return ""}
+}
+const PHOTO_CACHE_KEY="prepwise-commons-photos-v1";
+let photoObserver=null,photoPending=0,photoPickId=null,photoChoices=[],photoSearchToken=0,photoSearchError="",photoSearchTerm="";
+let photoCache={};
+try{photoCache=JSON.parse(localStorage.getItem(PHOTO_CACHE_KEY)||"{}")||{}}catch(e){photoCache={}}
+function photoRecord(i){
+  const c=(S.settings.customItems||[]).find(x=>x.id===i[0]);
+  const chosen=(S.settings.productImages||{})[i[0]];
+  if(chosen&&safeGroceryImageUrl(chosen.url))return chosen;
+  if(c&&safeGroceryImageUrl(c.imageUrl))return {url:c.imageUrl,source:"",license:"Your photo link",title:"Custom photo"};
+  return null;
 }
 function groceryThumb(i){
-  const c=(S.settings.customItems||[]).find(x=>x.id===i[0]);
-  const url=c&&typeof c.imageUrl==="string"?safeGroceryImageUrl(c.imageUrl):"";
-  if(url)return `<span class="grocery-thumb"><img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" ><span class="grocery-thumb-fallback" aria-hidden="true">🛒</span></span>`;
-  const match=GROCERY_ART.find(([pattern])=>pattern.test(i[2]));
-  return `<span class="grocery-thumb" aria-hidden="true"><span class="grocery-thumb-fallback">${match?match[1]:"🛒"}</span></span>`;
+  return `<button type="button" class="grocery-thumb" data-act="choosephoto" data-id="${esc(i[0])}" data-photo-query="${esc(PWPH.queryFor(i[0],i[2]))}" aria-label="View or choose a photo for ${esc(i[2])}"><span class="grocery-photo-empty">Browse photos</span></button>`;
 }
+function showGroceryPhoto(el,photo){
+  if(!el||!el.isConnected||!photo||!safeGroceryImageUrl(photo.url))return;
+  const img=document.createElement("img");
+  img.src=photo.url;img.alt="";img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
+  img.addEventListener("error",()=>{if(img.parentNode===el){el.replaceChildren();el.textContent="Add photo";el.classList.remove("has-photo");const info=el.parentElement&&el.parentElement.querySelector(".grocery-product-info");const credit=info&&info.querySelector(".grocery-photo-credit");if(credit)credit.remove()}},{once:true});
+  el.replaceChildren(img);
+  el.classList.add("has-photo");
+  const info=el.parentElement&&el.parentElement.querySelector(".grocery-product-info");
+  if(info){
+    const existing=info.querySelector(".grocery-photo-credit");if(existing)existing.remove();
+    if(photo.source){
+      const link=document.createElement("a");link.className="grocery-photo-credit";
+      link.href=photo.source;link.target="_blank";link.rel="noopener noreferrer";
+      link.textContent="Photo: "+(photo.artist||"Wikimedia Commons")+" · "+(photo.license||"See license");
+      link.title="Open original image, creator and reuse license";info.appendChild(link);
+    }
+  }
+  el.title=photo.source?"Representative real photo; not necessarily exact packaging. Tap to choose another.":"Custom linked photo; tap to change.";
+}
+function photoFromCache(term){
+  const x=photoCache[term];if(!x||Date.now()-x.time>(x.photo?14:1)*86400000)return undefined;
+  return x.photo||null;
+}
+function rememberPhoto(term,photo){
+  photoCache[term]={time:Date.now(),photo};
+  const keys=Object.keys(photoCache).sort((a,b)=>photoCache[b].time-photoCache[a].time).slice(0,90);
+  const pruned={};for(const k of keys)pruned[k]=photoCache[k];photoCache=pruned;
+  try{localStorage.setItem(PHOTO_CACHE_KEY,JSON.stringify(photoCache))}catch(e){}
+}
+const photoQueue=[],photoInFlight=new Map();
+function photoLookup(term){
+  const cached=photoFromCache(term);if(cached!==undefined)return Promise.resolve(cached);
+  if(photoInFlight.has(term))return photoInFlight.get(term);
+  const task=new Promise(resolve=>{photoQueue.push({term,resolve});drainPhotoQueue()});
+  photoInFlight.set(term,task);
+  task.finally(()=>photoInFlight.delete(term));
+  return task;
+}
+function drainPhotoQueue(){
+  while(photoPending<2&&photoQueue.length){
+    const {term,resolve}=photoQueue.shift();photoPending++;
+    PWPH.search(term).then(photos=>{const first=photos[0]||null;rememberPhoto(term,first);resolve(first)})
+      .catch(()=>resolve(null)).finally(()=>{photoPending--;setTimeout(drainPhotoQueue,350)});
+  }
+}
+function hydrateGroceryPhoto(el){
+  const i=items().find(x=>x[0]===el.dataset.id);if(!i)return;
+  const chosen=photoRecord(i);
+  if(chosen){showGroceryPhoto(el,chosen);return}
+  const term=el.dataset.photoQuery;
+  photoLookup(term).then(photo=>{if(photo&&el.isConnected&&el.dataset.photoQuery===term&&!(S.settings.productImages||{})[i[0]])showGroceryPhoto(el,photo)});
+}
+function mountGroceryPhotos(){
+  if(photoObserver)photoObserver.disconnect();
+  const nodes=[...document.querySelectorAll(".grocery-thumb[data-photo-query]")];
+  if(!("IntersectionObserver" in window)){nodes.forEach(hydrateGroceryPhoto);return}
+  photoObserver=new IntersectionObserver(entries=>{
+    entries.forEach(entry=>{if(entry.isIntersecting){photoObserver.unobserve(entry.target);hydrateGroceryPhoto(entry.target)}})
+  },{rootMargin:"250px"});
+  nodes.forEach(n=>photoObserver.observe(n));
+}
+function photoCandidateList(){
+  if(photoSearchError)return `<p class="small" role="alert">${esc(photoSearchError)}</p>`;
+  if(!photoChoices.length)return `<p class="muted small">No suitable licensed photographs found. Try a shorter search like “potatoes” or paste your own photo URL.</p>`;
+  const actual=items().find(i=>i[0]===photoPickId);const product=actual?actual[2]:"Product";
+  return photoChoices.map((p,n)=>`<div class="photo-choice"><button type="button" data-act="photoselect" data-index="${n}" aria-label="Choose photograph ${n+1} for ${esc(product)}"><img loading="lazy" src="${esc(p.url)}" alt="Representative photograph option ${n+1} for ${esc(product)}" referrerpolicy="no-referrer"><span class="photo-choice-product">${esc(product)}</span><span class="photo-choice-action">Choose this photo →</span></button><span class="photo-choice-caption">${esc(p.title)}</span><a href="${esc(p.source)}" target="_blank" rel="noopener noreferrer" class="small">Photograph / license: ${esc(p.license)}</a></div>`).join("");
+}
+function viewPhotoPicker(){
+  if(!photoPickId)return "";
+  const i=items().find(x=>x[0]===photoPickId);if(!i)return "";
+  return `<section class="card" id="photo-picker" aria-label="Choose a real product photo"><div class="row between photo-picker-heading"><div><span class="eyebrow">Photo studio · Match your groceries</span><h3>Choose a picture for your product</h3><p class="photo-picker-exact-name">${esc(i[2])}</p></div><button class="chip" type="button" data-act="photoclose">Close</button></div>
+    <p class="small muted">Photos come from Wikimedia Commons. Generic food photographs may not match the exact brand or package. Review the picture before selecting it; licensing details are linked below each result. Searching shares the product name with Wikimedia.</p>
+    <form data-form="photosearch" class="row"><label class="f" for="photo-search">Search photographs<input id="photo-search" type="text" maxlength="80" value="${esc(photoSearchTerm)}" placeholder="e.g. chicken breast, basmati rice"></label><button class="btn" type="submit">Search</button></form>
+    <div class="photo-choice-grid" id="photo-options" aria-live="polite">${photoCandidateList()}</div>
+    <div class="row"><label class="f" for="photo-url">Or paste a direct HTTPS image link<input id="photo-url" type="url" maxlength="1500" placeholder="https://…/photo.jpg"></label><button class="chip" type="button" data-act="photourl">Use my link</button><button class="chip" type="button" data-act="photoclear">Reset to automatic photo</button></div>
+  </section>`;
+}
+async function runPhotoSearch(term){
+  const id=photoPickId,token=++photoSearchToken;
+  photoSearchTerm=PWPH.cleanTerm(term);photoChoices=[];photoSearchError="";
+  const holder=$("#photo-options");if(holder)holder.innerHTML='<p class="muted small" role="status">Finding real photographs…</p>';
+  try{
+    const photos=await PWPH.search(photoSearchTerm);
+    if(id!==photoPickId||token!==photoSearchToken)return;
+    photoChoices=photos;
+  }catch(e){if(id!==photoPickId||token!==photoSearchToken)return;photoSearchError="Photo search unavailable. Please check your connection or use a direct link."}
+  const box=$("#photo-options");if(box)box.innerHTML=photoCandidateList();
+}
+function closePhotoPicker(){photoSearchToken++;photoPickId=null;photoChoices=[];photoSearchError="";render()}
+function saveProductPhoto(photo){
+  if(!photoPickId||!safeGroceryImageUrl(photo.url))return;
+  S.settings.productImages=Object.assign({},S.settings.productImages,{[photoPickId]:photo});
+  putSettings();toast("Product photo saved");closePhotoPicker();
+}
+
 function itemRow(i,extra){
   const [id,,name,buy,price,src]=i;const r=(S.items[S.trip]||{})[id]||{};const st=r.status==="have"||r.status==="bought"?r.status:"";
-  const right=st==="bought"&&r.paid!=null?`${eur(r.paid)}<small>you paid</small>`:st==="have"?`${eur(price)}<small>at home</small>`:`${eur(price)}<small>${src==="est"?"est.":"store price"}</small>`;
+  const unknownPrice=src==="mine"&&!(Number(price)>0);
+  const right=st!=="bought"&&unknownPrice?'Price TBD<small>Estimate not set</small>':st==="bought"&&r.paid!=null?`${eur(r.paid)}<small>you paid</small>`:st==="have"?`${eur(price)}<small>at home</small>`:`${eur(price)}<small>${src==="est"?"est.":"store price"}</small>`;
   const diff=st==="bought"&&r.paid!=null?(price-r.paid>=0?`<span class="diff save">${eur(price-r.paid)} under my price</span>`:`<span class="diff more">${eur(r.paid-price)} over my price</span>`):"";
-  const tag=src==="offer"?'<span class="tag offer">Offer to 18 Nov</span>':"";
+  const tag=src==="offer"?'<span class="tag offer">Offer to 25 Nov</span>':"";
   return `<li class="item${st?" is-"+st:""}">
-    <span class="grocery-product">${groceryThumb(i)}<span class="grocery-product-info"><span class="name">${esc(name)}</span><span class="meta">${extra}</span>${tag}</span></span>
+    <span class="grocery-product">${groceryThumb(i)}<span class="grocery-product-info"><span class="grocery-product-eyebrow">Product to buy</span><span class="name" id="grocery-name-${esc(id)}" title="${esc(name)}">${esc(name)}</span><span class="meta">${extra}</span>${tag}</span></span>
     <span class="price">${right}</span>
+    ${unknownPrice&&st!=="bought"?`<label class="f grocery-estimate" for="estimate-${esc(id)}">Estimated price, €<input id="estimate-${esc(id)}" type="text" inputmode="decimal" data-act="estimate" data-id="${esc(id)}" placeholder="e.g. 3,49" aria-label="Estimated price for ${esc(name)}"></label>`:""}
     <span class="acts">
       <button type="button" class="chip have" data-act="status" data-id="${esc(id)}" data-st="have" aria-pressed="${st==="have"}">I have it</button>
       <button type="button" class="chip" data-act="status" data-id="${esc(id)}" data-st="bought" aria-pressed="${st==="bought"}">Bought</button>
@@ -329,8 +429,9 @@ function itemRow(i,extra){
 function budgetCard(t){
   const budget=PW.parseBudget((S.settings.tripBudgets||{})[S.trip]).value;
   const b=PW.budgetStatus(t.spent,t.left,budget);
+  const unknown=items().filter(i=>i[5]==="mine"&&!(Number(i[4])>0)&&!(S.items[S.trip]||{})[i[0]]?.status).length;
   return `<section class="card" aria-label="Shopping budget"><div class="row between"><h3>Trip budget</h3><label class="f" for="trip-budget">Budget (€)<input type="text" id="trip-budget" inputmode="decimal" data-act="tripbudget" value="${budget==null?"":esc(String(budget).replace(".",","))}" placeholder="Set budget" style="max-width:130px"></label></div>
-    <p class="muted small">Estimated checkout: ${eur(b.total)} · ${eur(t.spent)} purchased · ${eur(t.left)} still to buy. Pantry items are not counted.</p>
+    <p class="muted small">Estimated checkout: ${eur(b.total)} · ${eur(t.spent)} purchased · ${eur(t.left)} still to buy. Pantry items are not counted.</p>${unknown?`<p class="small" role="note"><b>${unknown} unpriced item${unknown===1?"":"s"}:</b> budget forecast excludes their costs until you enter estimates.</p>`:""}
     ${budget==null?"":`<p class="small" aria-live="polite"><strong>${b.over?eur(-b.diff)+" over budget":eur(b.diff)+" under budget"}</strong> based on the estimated total. Enter actual prices for more accuracy.</p><div class="bar${b.over?" offer":""}" role="img" aria-label="Estimated spending ${eur(b.total)} of ${eur(budget)} budget"><i style="--v:${Math.min(100,budget?b.total/budget*100:100).toFixed(1)}"></i></div>`}</section>`;
 }
 /* ---------- Price history (2.4) ---------- */
@@ -440,7 +541,7 @@ function viewRecs(){
 
 function viewShop(){
   const t=tripTotals(S.trip);const cur=tripOf(today());const all=items();const ed=S.editList;
-  let html=`<section class="row between"><div><h2>Grocery list</h2><p class="muted small">${ed?"Editing your list":"Everything you need for this two-week prep"}</p></div>
+  let html=`<section class="row between shop-pagehead"><div><span class="eyebrow">Your shopping studio</span><h2>Grocery list</h2><p class="muted small">${ed?"Editing your list":"Everything you need for this two-week prep"}</p><a class="shop-jump" href="#shop-items">Browse your products ↓</a></div>
     <label class="f" for="tripsel">Shopping trip<select id="tripsel" data-act="trip">${tripOptions(S.trip)}</select></label></section>
   <section class="stats" aria-label="Trip totals">
     <div class="stat"><b>${eur(t.planned)}</b><span>Planned</span></div>
@@ -470,8 +571,10 @@ function viewShop(){
       ${(S.settings.hiddenItems||[]).length?`<p class="small muted">${S.settings.hiddenItems.length} of my default items are hidden. <button class="chip" type="button" data-act="unhide">Show them again</button></p>`:""}</section>`;
   }
   if(!ed)html+=`<div class="row between"><div class="seg" role="group" aria-label="Show groceries"><button type="button" data-act="shopfilter" data-filter="remaining" aria-pressed="${S.shopFilter==="remaining"}">Remaining</button><button type="button" data-act="shopfilter" data-filter="all" aria-pressed="${S.shopFilter==="all"}">All</button><button type="button" data-act="shopfilter" data-filter="bought" aria-pressed="${S.shopFilter==="bought"}">Bought</button></div></div>`;
+  if(!ed&&photoPickId)html+=viewPhotoPicker();
   const visible=ed?all:all.filter(i=>{const status=(S.items[S.trip]||{})[i[0]]?.status;return S.shopFilter==="all"||S.pinned[i[0]]||(S.shopFilter==="bought"?status==="bought":!status)}); // pinned: a row you just tapped stays put so you can enter its price
   if(!ed&&!visible.length)html+=`<section class="card"><p class="muted">No items in this view. Choose All to see your full list.</p></section>`;
+  html+=`<div id="shop-items" class="shop-items-anchor" aria-hidden="true"></div>`;
   const rowFor=(i,extra)=>ed?`<li class="item"><span><span class="name">${esc(i[2])}</span><span class="meta">${esc(i[3])} · ${eur(i[4])}</span></span><span class="price"><button class="chip" type="button" data-act="rmitem" data-id="${esc(i[0])}" aria-label="Remove ${esc(i[2])}">Remove</button></span></li>`:itemRow(i,extra);
   if(S.group==="store"){
     for(const s of Object.keys(STORES)){
@@ -539,21 +642,23 @@ function setCk(id,v){try{localStorage.setItem(ckKey(id),JSON.stringify(v))}catch
 function viewCooking(){
   const rs=R();
   if(S.editRecipe)return viewEdit();
+  if(S.recipeStudio)return viewRecipeStudio();
   if(S.recipe&&rs[S.recipe])return viewRecipe(rs[S.recipe]);
   let html=`<section><h2>Cooking Time</h2><p class="muted small">Step-by-step guides with amounts, oven settings, timers and portions. Every meal can be edited, and you can add your own.</p></section>`;
   ["breakfast","lunch","dinner","snack"].forEach(sl=>{
     const list=Object.values(rs).filter(r=>r.slot===sl);if(!list.length)return;
     html+=`<section class="group"><div class="ghead"><h3>${sl[0].toUpperCase()+sl.slice(1)}</h3><span class="gtot">${list.length} guide${list.length===1?"":"s"}</span></div>`;
-    list.forEach(r=>{html+=`<button type="button" class="card rcard" data-act="open" data-id="${esc(r.id)}" data-slot="${esc(r.slot)}"><span class="tile">${slotIc(r.slot)}</span><span style="min-width:0"><span class="rt">${esc(r.name)}</span><span class="meta">${ic("clock")} ${esc(r.time||"No time set")} · makes ${esc(r.serves)} × ${esc(r.servingLabel||"serving")}</span>${macroShare(r)}${r.edited?'<span class="tag">Edited</span>':""}${!r.builtin?'<span class="tag">Your meal</span>':""}</span><span class="kc">${Math.round(num(r.kcal)||0)}<small>kcal each</small><em>${r1(num(r.p)||0)} g protein</em></span></button>`});
+    list.forEach(r=>{html+=`<button type="button" class="card rcard" data-act="open" data-id="${esc(r.id)}" data-slot="${esc(r.slot)}"><span class="tile">${slotIc(r.slot)}</span><span style="min-width:0"><span class="rt">${esc(r.name)}</span><span class="meta">${ic("clock")} ${esc(r.time||"No time set")} · makes ${esc(r.serves)} × ${esc(r.servingLabel||"serving")}</span>${macroShare(r)}${r.edited?'<span class="tag">Edited</span>':""}${!r.builtin?'<span class="tag">Your meal</span>':""}${r.draftIncomplete?'<span class="tag">Draft · add details</span>':""}</span><span class="kc">${r.nutritionUnverified?"—":Math.round(num(r.kcal)||0)}<small>${r.nutritionUnverified?"Nutrition pending":"kcal each"}</small>${!r.nutritionUnverified?`<em>${r1(num(r.p)||0)} g protein</em>`:""}</span></button>`});
     html+=`</section>`;
   });
+  html+=`<section class="studio-promo"><span class="eyebrow">New · Recipe Studio</span><div class="row between"><div><h3>Got a recipe idea or cooking video?</h3><p class="small">Turn your written idea, caption or transcript into an editable guide, then shop for it.</p></div><button class="btn" type="button" data-act="recipestudio">Open Recipe Studio →</button></div></section>`;
   html+=`<section class="row"><button class="btn" type="button" data-act="newrecipe">Add a meal</button>${Object.keys(S.settings.recipes||{}).some(k=>DEF[k]&&S.settings.recipes[k].deleted)?`<button class="btn ghost" type="button" data-act="restore">Restore deleted meals</button>`:""}</section>`;
   return html;
 }
 function viewRecipe(r){
   const f=S.scale||1,ck=getCk(r.id);
   let html=`<section class="row between"><button class="btn ghost" type="button" data-act="back">← All meals</button><button class="btn ghost" type="button" data-act="wake" aria-pressed="${!!S.wake}">${S.wake?"Screen stays on":"Keep screen on"}</button></section>
-  <section><h2>${esc(r.name)}</h2><p class="muted small">Makes ${esc(scaleAmt(String(r.serves),f))} × ${esc(r.servingLabel||"serving")} · ${esc(r.time||"")} · ${Math.round(num(r.kcal)||0)} kcal and ${r1(num(r.p)||0)} g protein each</p></section>
+  <section><h2>${esc(r.name)}</h2><p class="muted small">Makes ${esc(scaleAmt(String(r.serves),f))} × ${esc(r.servingLabel||"serving")} · ${esc(r.time||"")} · ${r.nutritionUnverified?"Nutrition not calculated":`${Math.round(num(r.kcal)||0)} kcal and ${r1(num(r.p)||0)} g protein each`}</p></section>
   <div class="seg" role="group" aria-label="Batch size">${SCALES.map(x=>`<button type="button" data-act="scale" data-f="${x}" aria-pressed="${f===x}">${x===0.5?"½":x===1.5?"1½":x}×</button>`).join("")}</div>`;
   if((r.oven||[]).length)html+=`<section class="card"><h3>Oven & hob</h3><div class="ovgrid">${r.oven.map(o=>`<div class="ov"><span>${esc(o[0])}</span><b>${esc(o[1])}</b></div>`).join("")}</div></section>`;
   html+=`<section class="card"><div class="row between"><h3>Ingredients${f!==1?` · ${f}× batch`:""}</h3><span class="muted small">Tick as you weigh</span></div><ul>${(r.ingredients||[]).map((g,i)=>`<li><label class="ing${ck["i"+i]?" done":""}" for="ig-${i}"><input type="checkbox" id="ig-${i}" data-act="ck" data-k="i${i}" ${ck["i"+i]?"checked":""}><span><span class="amt">${esc(scaleAmt(g[0],f))}</span>${esc(g[1])}</span></label></li>`).join("")}</ul></section>`;
@@ -561,16 +666,18 @@ function viewRecipe(r){
   if((r.portion||[]).length)html+=`<section class="card"><h3>Portioning</h3><ul>${r.portion.map(x=>`<li class="small" style="padding:4px 0">${esc(x)}</li>`).join("")}</ul><p class="muted small">Weigh each cooked component and divide by the number of servings for exact portions.</p></section>`;
   if((r.storage||[]).length)html+=`<section class="card"><h3>Storage & reheating</h3><ul>${r.storage.map(x=>`<li class="small" style="padding:4px 0">${esc(x)}</li>`).join("")}</ul></section>`;
   if(r.notes)html+=`<section class="note ok">${esc(r.notes)}</section>`;
-  html+=`<section class="row"><button class="btn" type="button" data-act="edit" data-id="${esc(r.id)}">Edit this meal</button><button class="btn ghost" type="button" data-act="clearck">Clear ticks</button>
+  if(r.sourceUrl&&PWRS.safeLink(r.sourceUrl))html+=`<section class="card"><h3>Original recipe source</h3><a href="${esc(PWRS.safeLink(r.sourceUrl))}" target="_blank" rel="noopener noreferrer">Open the original video or recipe ↗</a></section>`;
+  if(S.shoppingRecipe===r.id)html+=recipeShoppingCard(r);
+  html+=`<section class="row"><button class="btn" type="button" data-act="recipeshopopen">Add ingredients to shopping</button><button class="btn ghost" type="button" data-act="edit" data-id="${esc(r.id)}">Edit this meal</button><button class="btn ghost" type="button" data-act="clearck">Clear ticks</button>
     ${r.builtin&&r.edited?`<button class="btn ghost" type="button" data-act="revert" data-id="${esc(r.id)}">Back to my original</button>`:""}
     <button class="btn danger" type="button" data-act="delrecipe" data-id="${esc(r.id)}">Delete meal</button></section>`;
   return html;
 }
 function linesOf(arr,pair){return (arr||[]).map(x=>pair?(x[0]+" | "+x[1]):x).join("\n")}
 function viewEdit(){
-  const id=S.editRecipe,r=id==="__new"?{name:"",slot:"dinner",serves:4,servingLabel:"1 bowl",time:"",kcal:"",p:"",c:"",f:"",fib:"",oven:[],ingredients:[],steps:[],portion:[],storage:[],notes:""}:R()[id];
+  const id=S.editRecipe,r=id==="__new"?(S.recipeStudioDraft||{name:"",slot:"dinner",serves:4,servingLabel:"1 bowl",time:"",kcal:"",p:"",c:"",f:"",fib:"",oven:[],ingredients:[],steps:[],portion:[],storage:[],notes:""}):R()[id];
   if(!r){S.editRecipe=null;return viewCooking()}
-  return `<section class="row between"><h2>${id==="__new"?"Add a meal":"Edit meal"}</h2><button class="btn ghost" type="button" data-act="canceledit">Cancel</button></section>
+  return `${id==="__new"&&S.recipeStudioDraft?`<section class="note"><b>Review your draft before saving.</b><p class="small">No quantities, instructions or calories were invented. ${esc((S.recipeStudioDraft.missing||[]).join(" · "))}</p><p class="small">${PWRS.suggestions(S.recipeStudioDraft).map(esc).join(" · ")}</p></section>`:""}<section class="row between"><h2>${id==="__new"?"Add a meal":"Edit meal"}</h2><button class="btn ghost" type="button" data-act="canceledit">Cancel</button></section>
   <form class="card" data-form="recipe">
    <label class="f" for="e-name">Name<input type="text" id="e-name" required maxlength="80" value="${esc(r.name)}"></label>
    <div class="grid3">
@@ -578,14 +685,16 @@ function viewEdit(){
     <label class="f" for="e-serves">Servings<input type="number" id="e-serves" min="1" max="200" value="${esc(r.serves)}"></label>
     <label class="f" for="e-sl">One serving is<input type="text" id="e-sl" maxlength="40" value="${esc(r.servingLabel||"")}"></label>
    </div>
+   <label class="f" for="e-source">Original video/recipe link (optional)<input id="e-source" type="url" maxlength="1000" value="${esc(r.sourceUrl||"")}" placeholder="https://..."></label>
    <label class="f" for="e-time">Total time<input type="text" id="e-time" maxlength="60" value="${esc(r.time||"")}" placeholder="e.g. About 1 hour"></label>
-   <p class="small"><b>Nutrition per serving</b></p>
+   <p class="small"><b>Nutrition per serving</b> — optional. Enter measured/verified values, or leave blank; text is never treated as a calorie source.</p>
+   <label class="f" for="e-total-kcal">Optional: known calories for entire batch<input id="e-total-kcal" type="number" data-act="batchcalories" inputmode="decimal" min="0" step="1" placeholder="e.g. 1600 — divides by portions"></label>
    <div class="grid3">
-    <label class="f" for="e-kcal">kcal<input type="text" inputmode="decimal" id="e-kcal" value="${esc(r.kcal)}"></label>
-    <label class="f" for="e-p">Protein g<input type="text" inputmode="decimal" id="e-p" value="${esc(r.p)}"></label>
-    <label class="f" for="e-c">Carbs g<input type="text" inputmode="decimal" id="e-c" value="${esc(r.c)}"></label>
-    <label class="f" for="e-f">Fat g<input type="text" inputmode="decimal" id="e-f" value="${esc(r.f)}"></label>
-    <label class="f" for="e-fib">Fibre g<input type="text" inputmode="decimal" id="e-fib" value="${esc(r.fib)}"></label>
+    <label class="f" for="e-kcal">kcal<input type="text" inputmode="decimal" id="e-kcal" value="${id==="__new"&&S.recipeStudioDraft?"":esc(r.kcal)}"></label>
+    <label class="f" for="e-p">Protein g<input type="text" inputmode="decimal" id="e-p" value="${id==="__new"&&S.recipeStudioDraft?"":esc(r.p)}"></label>
+    <label class="f" for="e-c">Carbs g<input type="text" inputmode="decimal" id="e-c" value="${id==="__new"&&S.recipeStudioDraft?"":esc(r.c)}"></label>
+    <label class="f" for="e-f">Fat g<input type="text" inputmode="decimal" id="e-f" value="${id==="__new"&&S.recipeStudioDraft?"":esc(r.f)}"></label>
+    <label class="f" for="e-fib">Fibre g<input type="text" inputmode="decimal" id="e-fib" value="${id==="__new"&&S.recipeStudioDraft?"":esc(r.fib)}"></label>
    </div>
    <label class="f" for="e-oven">Oven & hob, one per line as “Label | setting”<textarea id="e-oven" placeholder="Oven | 190 °C fan">${esc(linesOf(r.oven,true))}</textarea></label>
    <label class="f" for="e-ing">Ingredients, one per line as “Amount | ingredient”<textarea id="e-ing" style="min-height:12rem" placeholder="800 g | Chicken breast">${esc(linesOf(r.ingredients,true))}</textarea></label>
@@ -686,7 +795,7 @@ function viewCook(){
   <section class="card"><h3>What you cook</h3><div class="tablewrap"><table><thead><tr><th>Meal (tap for the guide)</th><th>Batch</th><th class="n">kcal each</th></tr></thead><tbody>
    ${Object.values(R()).map(m=>`<tr><td><button class="chip" type="button" data-act="gocook" data-id="${esc(m.id)}">${esc(m.name)}</button></td><td>${esc(m.serves)} × ${esc(m.servingLabel||"")}</td><td class="n">${Math.round(num(m.kcal)||0)}</td></tr>`).join("")}</tbody></table></div>
    <p class="muted small">Suggested order: burritos and pancakes first, then Cajun, Alfredo, Middle Eastern and Mexican. Keep the next 3 days in the fridge and freeze the rest.</p></section>
-  <section class="card"><h3>Chicken split (3,300 g)</h3><p>Cajun 817 g · Alfredo 817 g · Middle Eastern 817 g · Mexican 849 g</p></section>
+  <section class="card"><h3>Chicken split (3,340 g)</h3><p>Cajun 827 g · Alfredo 827 g · Middle Eastern 827 g · Mexican 859 g</p></section>
   <section class="card"><h3>Account</h3><p class="small muted">${S.user?`Signed in as ${esc(S.user.email)}. Everything syncs.`:sb?"Not signed in: data is saved on this device only.":"Sync isn't available right now; data is saved on this device."}</p>
    <label class="f" for="dname">Your name (for the greeting)<input type="text" id="dname" data-act="setting" data-k="displayName" maxlength="30" autocomplete="given-name" value="${esc(S.settings.displayName||"")}" placeholder="Optional"></label>
    <div class="row">${S.user?`<button class="btn ghost" type="button" data-act="signout">Sign out</button>`:sb?`<button class="btn" type="button" data-act="signin">Sign in to sync</button>`:""}</div></section>`;
@@ -699,6 +808,17 @@ main.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b||b.tagName==="SELECT"||b.tagName==="INPUT")return;const a=b.dataset.act;
   if(a==="status"){const id=b.dataset.id,st=b.dataset.st;S.pinned[id]=1;const r=Object.assign({status:"",paid:null,store:""},(S.items[S.trip]||{})[id]);
     r.status=r.status===st?"":st;if(r.status!=="bought"){r.paid=null;r.store=""}putItem(S.trip,id,r);keepFocus(()=>render(),b.id||null,`[data-act=status][data-id="${id}"][data-st="${st}"]`)}
+  else if(a==="choosephoto"){
+    photoPickId=b.dataset.id;photoSearchTerm=PWPH.queryFor(b.dataset.id,(items().find(i=>i[0]===b.dataset.id)||[])[2]);photoChoices=[];photoSearchError="";
+    render();const picker=$("#photo-picker");if(picker)picker.scrollIntoView({block:"start"});runPhotoSearch(photoSearchTerm)
+  }
+  else if(a==="photoclose"){closePhotoPicker()}
+  else if(a==="photoselect"){const picked=photoChoices[Number(b.dataset.index)];if(picked)saveProductPhoto(picked)}
+  else if(a==="photourl"){const url=safeGroceryImageUrl($("#photo-url")?.value.trim()||"");if(!url){toast("Please enter a valid HTTPS photo URL");return}
+    saveProductPhoto({url,title:"Your linked photo",source:"",license:"User-supplied image",kind:"custom"})}
+  else if(a==="photoclear"){if(!photoPickId)return;const copy=Object.assign({},S.settings.productImages);delete copy[photoPickId];S.settings.productImages=copy;
+    const c=(S.settings.customItems||[]).find(x=>x.id===photoPickId);if(c)delete c.imageUrl;
+    putSettings();toast("Automatic photos restored");closePhotoPicker()}
   else if(a==="group"){S.group=b.dataset.g;render()}
   else if(a==="shopfilter"){S.shopFilter=["remaining","all","bought"].includes(b.dataset.filter)?b.dataset.filter:"remaining";S.pinned={};render()}
   else if(a==="reset"){if(b.dataset.confirm){clearTrip(S.trip);toast("Trip cleared");render()}else{b.dataset.confirm="1";b.textContent="Tap again to clear every tick and price"}}
@@ -722,7 +842,7 @@ main.addEventListener("click",e=>{
   else if(a==="pricedel"){if(b.dataset.confirm){savePriceLog(PWP.removeObs(priceLog(),b.dataset.id));toast("Deleted from price history");render()}else{b.dataset.confirm="1";b.textContent="Tap again"}}
   else if(a==="editlist"){S.editList=!S.editList;render()}
   else if(a==="rmitem"){const id=b.dataset.id;const st=S.settings;
-    if(ITEMS.some(i=>i[0]===id)){st.hiddenItems=(st.hiddenItems||[]).concat([id])}else{st.customItems=(st.customItems||[]).filter(c=>c.id!==id)}
+    if(ITEMS.some(i=>i[0]===id)){st.hiddenItems=(st.hiddenItems||[]).concat([id])}else{st.customItems=(st.customItems||[]).filter(c=>c.id!==id||(c.trip&&c.trip!==S.trip))}
     putSettings();toast("Removed from your list");render()}
   else if(a==="unhide"){S.settings.hiddenItems=[];putSettings();render()}
   else if(a==="open"||a==="gocook"){const id=b.dataset.id;go("cooking",()=>{S.recipe=id;S.scale=1;S.editRecipe=null})}
@@ -734,8 +854,13 @@ main.addEventListener("click",e=>{
   else if(a==="timer")startTimer(parseFloat(b.dataset.min),b.dataset.label);
   else if(a==="clearck"){setCk(S.recipe,{});render()}
   else if(a==="edit"){S.editRecipe=b.dataset.id;render();window.scrollTo(0,0)}
-  else if(a==="newrecipe"){S.editRecipe="__new";render();window.scrollTo(0,0)}
-  else if(a==="canceledit"){S.editRecipe=null;render();window.scrollTo(0,0)}
+  else if(a==="recipestudio"){S.recipe=null;S.editRecipe=null;S.shoppingRecipe=null;S.recipeStudio=true;S.recipeStudioInput=S.recipeStudioInput||{};render();window.scrollTo(0,0)}
+  else if(a==="studioexit"){clearStudioVideo();S.recipeStudio=false;S.recipeStudioDraft=null;S.recipeStudioInput=null;render()}
+  else if(a==="studiovideoclear"){clearStudioVideo();const input=$("#studio-video");if(input)input.value="";refreshStudioVideo()}
+  else if(a==="recipeshopopen"){S.shoppingRecipe=S.recipe;render();$("#main .studio-shop")?.scrollIntoView({block:"start"})}
+  else if(a==="closerecipeshop"){S.shoppingRecipe=null;render()}
+  else if(a==="newrecipe"){S.recipeStudio=false;S.recipeStudioDraft=null;clearStudioVideo();S.editRecipe="__new";render();window.scrollTo(0,0)}
+  else if(a==="canceledit"){S.editRecipe=null;if(S.recipeStudioDraft){S.recipeStudio=true;S.recipeStudioDraft=null}else S.recipeStudio=false;render();window.scrollTo(0,0)}
   else if(a==="revert"){const o=Object.assign({},S.settings.recipes);delete o[b.dataset.id];S.settings.recipes=o;putSettings();toast("Back to your original recipe");render()}
   else if(a==="delrecipe"){if(b.dataset.confirm){const id=b.dataset.id;const o=Object.assign({},S.settings.recipes);if(DEF[id])o[id]={deleted:true};else delete o[id];S.settings.recipes=o;putSettings();S.recipe=null;toast("Meal deleted");render()}else{b.dataset.confirm="1";b.textContent="Tap again to delete"}}
   else if(a==="restore"){const o=Object.assign({},S.settings.recipes);Object.keys(o).forEach(k=>{if(o[k]&&o[k].deleted)delete o[k]});S.settings.recipes=o;putSettings();render()}
@@ -749,11 +874,21 @@ main.addEventListener("change",e=>{
   if(a==="trip"){S.trip=el.value;S.pinned={};render()}
   else if(a==="recstop"){const p=PW.parseBudget(el.value);if(!p.ok||p.value>100){toast("Enter an extra-stop cost from €0 to €100");render();return}
     if(p.value==null||p.value===0)delete S.settings.recStopCost;else S.settings.recStopCost=p.value;putSettings();setTimeout(()=>keepFocus(()=>render()),0)}
+  else if(a==="batchcalories"){const total=el.value.trim()===""?null:num(el.value),serves=Math.round(num($("#e-serves")?.value)||0);if(total!=null&&total>=0&&serves>0&&serves<=200&&$("#e-kcal"))$("#e-kcal").value=String(Math.round(total/serves*10)/10)}
+  else if(a==="studiofile"){const file=el.files&&el.files[0];clearStudioVideo();
+    if(!file){refreshStudioVideo();return}
+    if(!file.type.startsWith("video/")||file.size<1||file.size>150*1024*1024){toast("Choose a video file up to 150 MB");el.value="";refreshStudioVideo();return}
+    studioVideoUrl=URL.createObjectURL(file);studioVideoName=file.name.slice(0,100);refreshStudioVideo()}
+  else if(a==="studiocaptions"){const file=el.files&&el.files[0];if(!file)return;
+    if(file.size<1||file.size>1024*1024||!(/\.(srt|vtt|txt)$/i.test(file.name)||["text/plain","text/vtt"].includes(file.type))){toast("Choose a .txt, .srt or .vtt file up to 1 MB");el.value="";return}
+    file.text().then(raw=>{if(!S.recipeStudio||!$("#studio-text"))return;const cleaned=raw.replace(/^WEBVTT\s*/i,"").split(/\r?\n/).filter(line=>!/^\s*\d+\s*$/.test(line)&&!/\d\d:\d\d:\d\d[,\.]\d+\s*-->/.test(line)&&!/\d\d:\d\d[,\.]\d+\s*-->/.test(line)).join("\n").slice(0,10000);const box=$("#studio-text");box.value=(box.value.trim()?box.value.trim()+"\n\n":"")+cleaned;box.focus();toast("Caption text imported — review before building")}).catch(()=>toast("Couldn't read caption file"))}
   else if(a==="pricephoto"){const file=el.files&&el.files[0];clearPricePhoto();if(!file){refreshPricePhoto();return}
     const bad=photoProblem(file);if(bad){toast(bad);el.value="";refreshPricePhoto();return}
     pricePhotoUrl=URL.createObjectURL(file);pricePhotoName=file.name.slice(0,80);refreshPricePhoto()}
   else if(a==="priceitem"){const w=$("#pr-name-wrap");if(w)w.hidden=el.value!=="__other";if(el.value==="__other"&&$("#pr-name"))$("#pr-name").focus()}
   else if(a==="logtrip"){S.logTrip=el.value;render()}
+  else if(a==="estimate"){const p=PW.parseBudget(el.value);if(!p.ok||p.value==null||p.value>100000){toast("Enter an estimated price between €0 and €100,000");return}
+    const next=(S.settings.customItems||[]).map(c=>c.id===el.dataset.id&&(!c.trip||c.trip===S.trip)?Object.assign({},c,{price:p.value}):c);S.settings.customItems=next;putSettings();render()}
   else if(a==="paid"||a==="store"){const id=el.dataset.id;const r=Object.assign({status:"bought",paid:null,store:""},(S.items[S.trip]||{})[id]);
     if(a==="paid"){const n=num(el.value);r.paid=el.value.trim()===""||n==null?null:Math.round(n*100)/100}else r.store=el.value.trim().slice(0,60);
     putItem(S.trip,id,r);setTimeout(()=>keepFocus(()=>render()),0)}
@@ -767,9 +902,26 @@ main.addEventListener("change",e=>{
 });
 main.addEventListener("submit",e=>{
   const fm=e.target.dataset.form;
+  if(fm==="photosearch"){e.preventDefault();runPhotoSearch($("#photo-search").value);return}
   if(fm==="additem"){e.preventDefault();const name=$("#ni-name").value.trim();if(!name)return;
     const c={id:"u-"+Date.now().toString(36),name:name.slice(0,80),buy:$("#ni-buy").value.trim().slice(0,40),price:num($("#ni-price").value)||0,store:$("#ni-store").value,imageUrl:safeGroceryImageUrl($("#ni-image").value.trim())};
     S.settings.customItems=(S.settings.customItems||[]).concat([c]);putSettings();toast("Added to your list");render();return}
+  if(fm==="studiobuild"){e.preventDefault();const input=$("#studio-text")?.value.trim()||"";if(!input){toast("Add your idea, ingredient list or video caption first");return}
+    const source=$("#studio-source")?.value.trim()||"";if(source&&!PWRS.safeLink(source)){toast("Enter an HTTPS source link");return}
+    S.recipeStudioInput={name:$("#studio-title").value.trim(),slot:$("#studio-slot").value,serves:$("#studio-serves").value,text:input,sourceUrl:source};
+    S.recipeStudioDraft=PWRS.parse(input,S.recipeStudioInput);
+    S.recipeStudio=false;S.editRecipe="__new";render();window.scrollTo(0,0);return}
+  if(fm==="recipeshop"){e.preventDefault();const r=R()[S.shoppingRecipe];if(!r){toast("Open a saved recipe first");return}
+    const selected=[...e.target.querySelectorAll('input[name="rshop-ing"]:checked')].map(el=>Number(el.value));
+    if(!selected.length){toast("Select at least one ingredient with a quantity");return}
+    const mapped=PWRS.proposedItems(r,r.id,selected,$("#recipe-shop-store").value);
+    const existing=Array.isArray(S.settings.customItems)?S.settings.customItems.slice():[];
+    let count=0;for(const item of mapped){const idx=existing.findIndex(c=>c.id===item.id&&c.trip===S.trip);
+      if(idx<0){existing.push(Object.assign({},item,{trip:S.trip}));count++}
+      else existing[idx]=Object.assign({},existing[idx],{name:item.name,buy:item.buy});
+    }
+    S.settings.customItems=existing;putSettings();S.shoppingRecipe=null;S.shopFilter="remaining";S.editList=false;
+    go("shop");toast(count+" new ingredient"+(count===1?"":"s")+" added to this trip");return}
   if(fm==="recipe"){e.preventDefault();saveRecipe();return}
   if(fm==="price"){e.preventDefault();submitPrice();return}
   if(fm!=="weight")return;e.preventDefault();
@@ -788,10 +940,10 @@ function saveRecipe(){
   const name=g("#e-name").trim();if(!name){toast("Give the meal a name");return}
   const rec={name:name.slice(0,80),slot:g("#e-slot"),serves:Math.max(1,Math.round(num(g("#e-serves"))||1)),servingLabel:g("#e-sl").trim().slice(0,40),time:g("#e-time").trim().slice(0,60),
     kcal:num(g("#e-kcal"))||0,p:num(g("#e-p"))||0,c:num(g("#e-c"))||0,f:num(g("#e-f"))||0,fib:num(g("#e-fib"))||0,
-    oven:pairs(g("#e-oven")),ingredients:pairs(g("#e-ing")),steps:lines(g("#e-steps")),portion:lines(g("#e-portion")),storage:lines(g("#e-storage")),notes:g("#e-notes").trim()};
+    oven:pairs(g("#e-oven")),ingredients:pairs(g("#e-ing")),steps:lines(g("#e-steps")),portion:lines(g("#e-portion")),storage:lines(g("#e-storage")),notes:g("#e-notes").trim().slice(0,1500),sourceUrl:PWRS.safeLink(g("#e-source")),nutritionUnverified:g("#e-kcal").trim()==="",draftIncomplete:!g("#e-ing").trim()||!g("#e-steps").trim()};
   const id=S.editRecipe==="__new"?"r-"+Date.now().toString(36):S.editRecipe;
   S.settings.recipes=Object.assign({},S.settings.recipes,{[id]:rec});putSettings();
-  S.editRecipe=null;S.recipe=id;toast("Meal saved");render();window.scrollTo(0,0);
+  S.editRecipe=null;S.recipe=id;S.recipeStudio=false;S.recipeStudioDraft=null;S.recipeStudioInput=null;clearStudioVideo();toast("Meal saved");render();window.scrollTo(0,0);
 }
 let timers=[];let tick=null;let audio=null;
 function startTimer(min,label){

@@ -41,10 +41,13 @@ const server=http.createServer((req,res)=>{
       if(width===390||width===1440)await page.screenshot({path:path.join(artifact,"home-"+width+".png")});
       await page.locator('nav.tabs button[data-tab="shop"]').click();
       await page.locator(".grocery-product-info .name").first().waitFor();
-      const name=await page.locator(".grocery-product-info .name").first().innerText();
-      assert.ok(name.includes("Chicken breast"),"Exact grocery name stays visible: "+name);
-      assert.ok(await page.locator(".grocery-product-info .name").first().isVisible(),"Name is visibly rendered beside image");
-      assert.ok(await page.locator(".grocery-thumb").first().isVisible(),"Photo button is visible");
+      const chicken=page.locator("#grocery-name-chicken");
+      const name=await chicken.innerText();
+      const expectedName=await page.evaluate(()=>ITEMS.find(item=>item[0]==="chicken")[2]);
+      assert.equal(name,expectedName,"Exact catalogue name stays visible");
+      assert.ok(await chicken.isVisible(),"Name is visibly rendered beside image");
+      const chickenPhoto=page.locator('.grocery-thumb[data-id="chicken"]');
+      assert.ok(await chickenPhoto.isVisible(),"Photo button is visible");
       assert.ok(await page.locator('.card[aria-label="Shopping budget"]').count(),"Budget preserved");
       const checkOverflow=async section=>{
         const dims=await page.evaluate(()=>({sw:document.documentElement.scrollWidth,ww:window.innerWidth}));
@@ -55,7 +58,7 @@ const server=http.createServer((req,res)=>{
       await page.locator(".shop-jump").click();
       assert.equal(await page.locator("#shop-items").count(),1);
       if(width===390||width===1440)await page.screenshot({path:path.join(artifact,"products-"+width+".png")});
-      await page.locator(".grocery-thumb").first().click();
+      await chickenPhoto.click();
       await page.locator(".photo-picker-exact-name").waitFor();
       assert.equal((await page.locator(".photo-picker-exact-name").innerText()).trim(),name.trim(),
         "Photo picker labels exactly the same product as the shopping list");

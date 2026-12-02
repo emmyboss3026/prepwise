@@ -1,0 +1,20 @@
+/* Recipe picks, a separate basket and saved purchase photos. */
+.shopping-mode{align-self:flex-start;max-width:100%;flex-wrap:wrap}
+.shopping-planner form{display:grid;gap:12px}
+.shopping-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:8px;margin:0;padding:0;border:0;min-width:0}
+.shopping-picks legend{font-weight:700;margin-bottom:8px}
+.shopping-picks label{display:flex;align-items:center;gap:10px;min-height:44px;background:var(--surface2);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 11px;cursor:pointer;overflow-wrap:anywhere}
+.shopping-picks label:has(:checked){background:var(--accent-soft);border-color:var(--accent)}
+.shopping-picks input{width:18px;height:18px;flex:none;margin:0}
+.shopping-plan-controls{align-items:flex-end}
+.shopping-plan-controls>label{padding-bottom:4px}
+.drink-groceries .price{white-space:normal;max-width:10rem}
+.drink-groceries .acts label{width:min(100%,17rem)}
+.drink-guide-list{display:grid;gap:5px;padding-inline-start:1.2rem;list-style:disc}
+.drink-guide-list li{overflow-wrap:anywhere}
+.purchase-photo{grid-column:1/-1;border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 12px;max-width:100%;min-width:0}
+.purchase-photo summary{font-weight:700;cursor:pointer;min-height:28px}
+.purchase-photo img{display:block;width:min(100%,400px);max-height:320px;object-fit:contain;object-position:left;border-radius:var(--r-sm);margin:8px 0}
+.purchase-photo input{max-width:100%;width:100%}
+.purchase-photo label{min-width:0;max-width:100%;flex:1 1 11rem}
+.purchase-photo [role=status]{min-height:1em}

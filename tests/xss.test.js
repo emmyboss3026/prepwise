@@ -32,11 +32,52 @@ function boot(storedJson) {
   };
   ctx.window = ctx; ctx.self = ctx;
   vm.createContext(ctx);
-  for (const f of ["recipes.js", "js/core.js", "js/prices.js", "js/recs.js", "js/photos.js", "js/recipe-studio.js", "js/recipe-studio-ui.js", "js/app.js"]) vm.runInContext(read(f), ctx, { filename: f });
+  for (const f of ["recipes.js", "js/core.js", "js/prices.js", "js/recs.js", "js/photos.js", "js/recipe-studio.js", "js/recipe-studio-ui.js", "js/needs.js", "js/shopping.js", "js/purchase-photos.js", "js/shopping-ui.js", "js/app.js"]) vm.runInContext(read(f), ctx, { filename: f });
   return ctx;
 }
 
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+test("switching accounts never uses or uploads the previous account's recipe or guest settings", async () => {
+  const ctx = boot(JSON.stringify({ settings: { displayName: "Guest profile" } }));
+  const lunch = name => ({ name, slot: "lunch", serves: 8, kcal: 300 });
+  const accountSettings = {
+    owner: { recipes: { "own-lunch": lunch("Private lunch") }, plan: { lunch: "own-lunch" } }
+  };
+  let finishOwnerLoad;
+  const ownerLoad = new Promise(resolve => { finishOwnerLoad = resolve; });
+  ctx.readAccount = (table, id) => table === "mp_settings"
+    ? id === "owner" ? ownerLoad : null
+    : [];
+  vm.runInContext(`sb = { from(table) { return {
+    select() { return this; },
+    eq(field, id) { this.id = id; return this; },
+    maybeSingle() { return this; },
+    then(resolve) { return Promise.resolve(readAccount(table, this.id)).then(data => resolve({ data })); }
+  }; } };`, ctx);
+  const signIn = id => vm.runInContext(`onSession({user:{id:${JSON.stringify(id)}}})`, ctx);
+
+  const ownerSigningIn = signIn("owner");
+  await signIn("new-user");
+  finishOwnerLoad({ data: accountSettings.owner });
+  await ownerSigningIn;
+
+  assert.equal(vm.runInContext("S.user.id", ctx), "new-user");
+  assert.equal(vm.runInContext('defSlot("lunch")', ctx), "Pancakes");
+  assert.equal(vm.runInContext("Object.keys(S.settings).length", ctx), 0);
+
+  await signIn("owner");
+  assert.equal(vm.runInContext('defSlot("lunch")', ctx), "own-lunch");
+  assert.equal(vm.runInContext('getCk("own-lunch").i0', ctx), undefined);
+  vm.runInContext('setCk("own-lunch", { i0: 1 })', ctx);
+  await vm.runInContext("onSession(null)", ctx);
+  assert.equal(vm.runInContext("S.settings.displayName", ctx), "Guest profile");
+  assert.equal(vm.runInContext('R()["own-lunch"]', ctx), undefined);
+  assert.equal(vm.runInContext('getCk("own-lunch").i0', ctx), undefined);
+  await signIn("new-user");
+  assert.equal(vm.runInContext('R()["own-lunch"]', ctx), undefined);
+  assert.equal(vm.runInContext('localStorage.getItem("prepwise-local-v1-account:new-user").includes("Private lunch")', ctx), false);
+});
+
 const evilRecipe = n => ({ name: n, slot: Q, serves: R, servingLabel: P, time: Q, kcal: P, p: Q, c: R, f: P, fib: Q,
   oven: [[P, Q]], ingredients: [[P, Q], [R, P]], steps: [P + " [5 min]", Q], portion: [P, Q], storage: [R], notes: P });
 

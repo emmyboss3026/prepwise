@@ -6,18 +6,20 @@ const {ANCHOR,LKEY,esc,num,r1,eur,iso,parse,addDays,diffDays,scaleAmt,stepParts}
 
 /* ---------- Plan data ---------- */
 const STORES={
-  PENNY:{name:"Stop 1 · PENNY",note:"Offers 18–25 Nov: chicken inner fillet (Federike) €6.99/kg and beef mince €8.99/kg, both sold by weight."},
+  PENNY:{name:"Stop 1 · PENNY",note:"Offer 2–9 Dec: beef mince €8.99/kg, sold by weight."},
   SPAR:{name:"SPAR / INTERSPAR",note:"Items you added."},
-  HOFER:{name:"Stop 2 · HOFER",note:"Dairy, eggs, potatoes and the basics."},
+  HOFER:{name:"Stop 2 · HOFER",note:"Offer 3–5 Dec: Sonnhof corn-fed chicken strips 400 g €3.49. Plus dairy, eggs, potatoes and the basics."},
   BILLA:{name:"Stop 3 · BILLA",note:"Liquid egg whites, pasta and basmati."},
   LIDL:{name:"Lidl",note:"Items you added."},
   OTHER:{name:"Other stores",note:"Items you added."},
   PANTRY:{name:"Pantry · check at home first",note:"Estimated prices, not counted in Planned."}
 };
+// End dates for items marked "offer" (update each cook day)
+const OFFER_END={chicken:"5 Dec",beef:"9 Dec"};
 const DISH=["Pancakes","Burritos","Cajun","Alfredo","Middle Eastern","Mexican"];
 // id, store, name, buy, price, source, uses
 const ITEMS=[
- ["chicken","PENNY","Chicken inner fillet (Federike, sold per kg)","3.34 kg",23.35,"offer",{"Cajun":"827 g","Alfredo":"827 g","Middle Eastern":"827 g","Mexican":"859 g"}],
+ ["chicken","HOFER","Corn-fed chicken strips (Sonnhof Maishendl-Geschnetzeltes, 400 g)","9 packs",31.41,"offer",{"Cajun":"827 g","Alfredo":"827 g","Middle Eastern":"827 g","Mexican":"859 g"}],
  ["beef","PENNY","Beef mince, 100% beef (Rinder Faschiertes, per kg)","1.8 kg",16.18,"offer",{"Burritos":"1,800 g"}],
  ["eggs","HOFER","Eggs","18 (3 × 6)",8.37,"store",{"Burritos":"16"}],
  ["topfen","HOFER","Magertopfen or Skyr, 250 g","6 tubs",5.94,"est",{"Pancakes":"1,440 g"}],
@@ -420,7 +422,7 @@ function itemRow(i,extra){
   const unknownPrice=src==="unknown"||(src==="mine"&&!(Number(price)>0));
   const right=st!=="bought"&&unknownPrice?'Price TBD<small>Estimate not set</small>':st==="bought"&&r.paid!=null?`${eur(r.paid)}<small>you paid</small>`:st==="have"?`${eur(price)}<small>at home</small>`:`${eur(price)}<small>${src==="est"?"est.":"store price"}</small>`;
   const diff=st==="bought"&&r.paid!=null&&!unknownPrice?(price-r.paid>=0?`<span class="diff save">${eur(price-r.paid)} under my price</span>`:`<span class="diff more">${eur(r.paid-price)} over my price</span>`):"";
-  const tag=src==="offer"?'<span class="tag offer">Offer to 25 Nov</span>':"";
+  const tag=src==="offer"?`<span class="tag offer">Offer to ${esc(OFFER_END[id]||"this week")}</span>`:"";
   return `<li class="item${st?" is-"+st:""}">
     <span class="grocery-product">${groceryThumb(i)}<span class="grocery-product-info"><span class="grocery-product-eyebrow">Product to buy</span><span class="name" id="grocery-name-${esc(id)}" title="${esc(name)}">${esc(name)}</span><span class="meta">${extra}</span>${tag}</span></span>
     <span class="price">${right}</span>
